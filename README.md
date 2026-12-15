@@ -3,7 +3,7 @@
 ← Choose language | Выберите язык
 
 # XP Modern Network
-An updated version of the Microsoft Unified Security Protocol Provider library (schannel.dll) for Windows XP, adding support for the modern TLS 1.3 encryption protocol. After replacing the library, internet applications will be able to access the internet as usual. Powered by Работает на базе [wolfSSL](https://www.wolfssl.com/).
+An updated version of the Microsoft Unified Security Protocol Provider library (schannel.dll) for Windows XP, adding support for the modern TLS 1.3 encryption protocol. After replacing the library, internet applications will be able to access the internet as usual. Powered by [wolfSSL](https://www.wolfssl.com).
 
 [![Screenshot IE6](https://github.com/user-attachments/assets/b15fc85a-59df-4101-80a4-86ff5a7ade5c)](https://github.com/user-attachments/assets/4f14c947-164e-47fe-8107-c9484c47aee6)
 [![Screenshot IE8](https://github.com/user-attachments/assets/8f91ce5b-4d73-475f-8d83-4db6f79d7969)](https://github.com/user-attachments/assets/7dfd02e9-1d14-4079-85cc-73030a02e9fe)
