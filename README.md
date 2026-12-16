@@ -21,7 +21,7 @@ An updated version of the Microsoft Unified Security Protocol Provider library (
 1. Download the `XP.Modern.Network.zip` archive and extract it.
 2. Run `CreateLocalCertificate.exe`. The program will create a local Certificate Authority (CA) and save its private key in the `schannel-localca.bin` file, which is required for compatibility.
 3. Back up the original `C:\Windows\system32\schannel.dll` file, for example, by renaming it to `schannel_orig.dll`.
-4. Boot from any Live CD and replace `schannel.dll` in `C:\Windows\system32\` with the version from the archive (matching your OS architecture: x86/x64). Copy `schannel-localca.bin` to the same directory.
+4. Boot from any Live CD and replace the `schannel.dll` file in the `C:\Windows\System32\` and `C:\Windows\System32\dllcache\` directories with the version provided in the archive (matching your OS architecture: x86/x64). Copy `schannel-localca.bin` to the same directories as well.
 5. Boot into Windows XP and run `CertificatesUpdate.exe`. Click "Download certificates", wait for the download to complete, then click "Import certificates".
 
 Enjoy one of the best and fastest operating systems!
@@ -42,6 +42,35 @@ If you encounter any problems:
 2. Run `diag.exe`.
 3. Create an Issue describing the problem, specifying your Windows version and the application in which it occurred.
 4. Attach the following files to your report: `diag.txt` and `C:\schannel-wolfssl.log`.
+
+## How it works
+
+* The DLL implements the **client side** of SSPI (InitializeSecurityContext, Encrypt/Decrypt, certificate
+  queries, ...) on top of wolfSSL 5.9.4, built without a C runtime so that it loads on plain XP.
+* Programs that ask for TLS 1.0 (as XP's WinINet does) get TLS 1.2/1.3 on the wire, but see the answers the
+  old Schannel would give: protocol/cipher info, buffer layouts, and error codes.
+* **Certificate validation:** wolfSSL checks the real server chain against the roots of the Windows `ROOT`
+  store (plus an optional `schannel-roots.pem` next to the DLL).
+* **File properties** of the DLLs show: Copyright r57zone & Claude, https://github.com/r57zone/XPModernNetwork.
+* **Why a local certificate?** XP's `crypt32.dll` cannot verify ECDSA signatures, and WinINet/IE validate the
+  server certificate themselves. So, after wolfSSL has accepted the chain, the program receives a
+  replacement certificate with the same subject, validity and alternative names, signed (RSA/SHA-1) by a
+  local CA. That CA is created on your PC with `CreateLocalCertificate.exe`.
+* **Certificate errors are emulated.** If wolfSSL finds a problem in manual-validation mode (WinINet/IE), the
+  handshake is not aborted. The program gets a replacement chain that makes XP report the same problem
+  with the real names, so IE shows its usual warning dialog:
+
+  | Problem on the server | What Windows XP reports |
+  |---|---|
+  | expired / not yet valid | "time invalid" (validity period is copied) |
+  | unknown CA / self-signed | "untrusted root", chain shows the real certificate and issuer names |
+  | broken signature | "signature not valid" |
+  | wrong host name | host name check of WinINet/IE (subject and alternative names are copied) |
+
+  In automatic-validation mode the DLL fails with the standard Schannel codes (for example
+  `SEC_E_UNTRUSTED_ROOT` 0x80090325, `SEC_E_CERT_EXPIRED` 0x80090328, `SEC_E_WRONG_PRINCIPAL` 0x80090322).
+* Not implemented: server side (`AcceptSecurityContext`), client certificates, session resumption,
+  TLS 1.0/1.1.
 
 ## Credits
 - [WolfSSL](https://www.wolfssl.com) - for the SSL/TLS library.

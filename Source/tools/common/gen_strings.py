@@ -1,0 +1,107 @@
+#!/usr/bin/env python3
+# Generates tools/CreateLocalCertificate/texts.h from the table below.
+# Run: python3 tools/common/gen_strings.py      (the generated headers are committed)
+#
+# Language order (must match the enum in i18n.h):
+#   en, ru, zh-Hans, zh-Hant, es, pt-BR, fr, de, ja, ar, it, ko, tr
+import os
+
+LANGS = ["en", "ru", "zhs", "zht", "es", "pt", "fr", "de", "ja", "ar", "it", "ko", "tr"]
+
+LOCALCERT = {
+"DONE": [
+ "Key generated: %s. Please move the file to the System32 folder.",
+ "Ключ создан: %s. Переместите файл в папку System32.",
+ "密钥已生成：%s。请将该文件移动到 System32 文件夹。",
+ "金鑰已產生：%s。請將該檔案移動到 System32 資料夾。",
+ "Clave generada: %s. Mueva el archivo a la carpeta System32.",
+ "Chave gerada: %s. Mova o arquivo para a pasta System32.",
+ "Clé générée : %s. Veuillez déplacer le fichier dans le dossier System32.",
+ "Schlüssel wurde generiert: %s. Bitte verschieben Sie die Datei in den Ordner System32.",
+ "キーを生成しました：%s。このファイルを System32 フォルダーに移動してください。",
+ "تم إنشاء المفتاح: %s. يرجى نقل الملف إلى المجلد System32.",
+ "Chiave generata: %s. Spostare il file nella cartella System32.",
+ "키를 생성했습니다: %s. 파일을 System32 폴더로 이동하세요.",
+ "Anahtar oluşturuldu: %s. Lütfen dosyayı System32 klasörüne taşıyın."],
+"WARN_STORE": [
+ "Warning: the certificate could not be added to the trusted root certificates. Run this program as administrator.",
+ "Внимание: не удалось добавить сертификат в доверенные корневые сертификаты. Запустите программу от имени администратора.",
+ "警告：无法将证书添加到受信任的根证书。请以管理员身份运行本程序。",
+ "警告：無法將憑證加入信任的根憑證。請以系統管理員身分執行本程式。",
+ "Advertencia: no se pudo agregar el certificado a los certificados raíz de confianza. Ejecute este programa como administrador.",
+ "Aviso: não foi possível adicionar o certificado aos certificados raiz confiáveis. Execute este programa como administrador.",
+ "Avertissement : le certificat n'a pas pu être ajouté aux certificats racines de confiance. Exécutez ce programme en tant qu'administrateur.",
+ "Warnung: Das Zertifikat konnte nicht zu den vertrauenswürdigen Stammzertifikaten hinzugefügt werden. Starten Sie das Programm als Administrator.",
+ "警告：証明書を信頼されたルート証明書に追加できませんでした。このプログラムを管理者として実行してください。",
+ "تحذير: تعذّرت إضافة الشهادة إلى الشهادات الجذر الموثوقة. شغّل هذا البرنامج كمسؤول.",
+ "Avviso: impossibile aggiungere il certificato ai certificati radice attendibili. Eseguire il programma come amministratore.",
+ "경고: 인증서를 신뢰할 수 있는 루트 인증서에 추가하지 못했습니다. 이 프로그램을 관리자 권한으로 실행하세요.",
+ "Uyarı: Sertifika güvenilen kök sertifikalara eklenemedi. Programı yönetici olarak çalıştırın."],
+"ERR": [
+ "Error: the key file could not be created (code %d).",
+ "Ошибка: не удалось создать файл ключа (код %d).",
+ "错误：无法创建密钥文件（代码 %d）。",
+ "錯誤：無法建立金鑰檔案（代碼 %d）。",
+ "Error: no se pudo crear el archivo de clave (código %d).",
+ "Erro: não foi possível criar o arquivo de chave (código %d).",
+ "Erreur : le fichier de clé n'a pas pu être créé (code %d).",
+ "Fehler: Die Schlüsseldatei konnte nicht erstellt werden (Code %d).",
+ "エラー：キーファイルを作成できませんでした（コード %d）。",
+ "خطأ: تعذّر إنشاء ملف المفتاح (الرمز %d).",
+ "Errore: impossibile creare il file della chiave (codice %d).",
+ "오류: 키 파일을 만들 수 없습니다(코드 %d).",
+ "Hata: Anahtar dosyası oluşturulamadı (kod %d)."],
+"INSTALLED": [
+ "The certificate was installed in the trusted root certificates of this computer.",
+ "Сертификат установлен в доверенные корневые сертификаты этого компьютера.",
+ "证书已安装到此计算机的受信任根证书中。",
+ "憑證已安裝到此電腦的信任根憑證中。",
+ "El certificado se instaló en los certificados raíz de confianza de este equipo.",
+ "O certificado foi instalado nos certificados raiz confiáveis deste computador.",
+ "Le certificat a été installé dans les certificats racines de confiance de cet ordinateur.",
+ "Das Zertifikat wurde in die vertrauenswürdigen Stammzertifikate dieses Computers installiert.",
+ "証明書をこのコンピューターの信頼されたルート証明書にインストールしました。",
+ "تم تثبيت الشهادة في الشهادات الجذر الموثوقة على هذا الكمبيوتر.",
+ "Il certificato è stato installato tra i certificati radice attendibili di questo computer.",
+ "인증서를 이 컴퓨터의 신뢰할 수 있는 루트 인증서에 설치했습니다.",
+ "Sertifika bu bilgisayarın güvenilen kök sertifikalarına yüklendi."],
+"PRESS": [
+ "Press Enter to close...", "Нажмите Enter, чтобы закрыть...", "按 Enter 键关闭...", "按 Enter 鍵關閉...",
+ "Pulse Intro para cerrar...", "Pressione Enter para fechar...", "Appuyez sur Entrée pour fermer...",
+ "Zum Schließen Eingabetaste drücken...", "Enter キーを押すと閉じます...", "اضغط Enter للإغلاق...",
+ "Premere Invio per chiudere...", "닫으려면 Enter 키를 누르세요...", "Kapatmak için Enter'a basın..."],
+}
+
+
+def clit(s):
+    out = []
+    for ch in s:
+        if ch == "\\": out.append("\\\\")
+        elif ch == '"': out.append('\\"')
+        elif ch == "\n": out.append("\\n")
+        else: out.append(ch)
+    return 'L"' + "".join(out) + '"'
+
+
+def emit(name, table, prefix, path):
+    keys = list(table.keys())
+    for k in keys:
+        assert len(table[k]) == len(LANGS), (name, k, len(table[k]))
+    with open(path, "w", encoding="utf-8", newline="\n") as f:
+        f.write("/* Generated by tools/common/gen_strings.py - do not edit. */\n")
+        f.write("enum {\n")
+        for k in keys:
+            f.write("    %s_%s,\n" % (prefix, k))
+        f.write("    %s_COUNT\n};\n\n" % prefix)
+        f.write("static const WCHAR* const g_str[L_COUNT][%s_COUNT] = {\n" % prefix)
+        for li, lang in enumerate(LANGS):
+            f.write("    { /* %s */\n" % lang)
+            for k in keys:
+                f.write("        %s,\n" % clit(table[k][li]))
+            f.write("    },\n")
+        f.write("};\n")
+
+
+here = os.path.dirname(os.path.abspath(__file__))
+emit("localcert", LOCALCERT, "S", os.path.join(here, "..", "CreateLocalCertificate", "texts.h"))
+print("ok")
