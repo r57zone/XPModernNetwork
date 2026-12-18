@@ -1,14 +1,13 @@
 # schannel.dll (wolfSSL) for Windows XP and later
 #
 #   make ARCH=x86 WOLFSSL_DIR=../wolfssl             release DLL        -> build/x86/schannel.dll
-#   make ARCH=x86 DEBUG=1 WOLFSSL_DIR=../wolfssl     debug DLL (logs)   -> build/x86-debug/schannel.dll
-#   make ARCH=x64 ...                                64-bit variants    -> build/x64[-debug]/
+#                                                    (logging is built in; switch it on with the registry value Debug)
+#   make ARCH=x64 ...                                64-bit variant     -> build/x64/
 #   make tools ARCH=x86                              CreateLocalCertificate.exe -> build/x86/
-#   make debugtools ARCH=x86|x64 DEBUG=1             diag.exe, sspi_test.exe -> build/<arch>-debug/
+#   make debugtools ARCH=x86|x64                     diag.exe, sspi_test.exe -> build/<arch>/
 #   make dist WOLFSSL_DIR=...                        complete dist/ tree (needs both cross compilers)
 WOLFSSL_DIR ?= wolfssl
 ARCH        ?= x86
-DEBUG       ?= 0
 
 ifeq ($(ARCH),x86)
 CC       := i686-w64-mingw32-gcc
@@ -35,11 +34,7 @@ else
 $(error ARCH must be x86 or x64)
 endif
 
-ifeq ($(DEBUG),1)
-BUILD ?= build/$(ARCH)-debug
-else
 BUILD ?= build/$(ARCH)
-endif
 
 CFLAGS  := $(ARCHF) -Os -ffunction-sections -fdata-sections \
            -fno-stack-protector -fno-ident \
@@ -47,8 +42,11 @@ CFLAGS  := $(ARCHF) -Os -ffunction-sections -fdata-sections \
            -D_CRTIMP= -D_WIN32_WINNT=0x0501 -DWINVER=0x0501 -DWIN32_LEAN_AND_MEAN \
            -DWOLFSSL_USER_SETTINGS -DBUILDING_WOLFSSL -Ischannel/include -I$(WOLFSSL_DIR) \
            -Wall -Wno-unused-function -Wno-unused-value -Wno-unused-variable
-ifeq ($(DEBUG),1)
-CFLAGS += -DSC_DEBUG -DDEBUG_WOLFSSL
+# Logging code is always built in; it is switched on at run time by the registry value Debug.
+# WOLFDEBUG=1 additionally compiles in wolfSSL's own internal messages (bigger DLL, for developers).
+CFLAGS += -DSC_DEBUG
+ifeq ($(WOLFDEBUG),1)
+CFLAGS += -DDEBUG_WOLFSSL
 endif
 LDFLAGS := $(filter -m32 -m64,$(ARCHF)) -shared -nostdlib -static-libgcc -Wl,--kill-at -Wl,--gc-sections \
            -Wl,--enable-stdcall-fixup -Wl,-e,$(DLLENTRY) \
@@ -79,12 +77,9 @@ DLLRC := x86_64-w64-mingw32-windres
 else
 DLLRC := i686-w64-mingw32-windres
 endif
-ifeq ($(DEBUG),1)
-RCDEF := -DSC_DEBUG_BUILD
-endif
 
 $(BUILD)/schannel.res.o: schannel/src/schannel.rc | $(BUILD)
-	$(DLLRC) $(RCDEF) -O coff $< $@
+	$(DLLRC) -O coff $< $@
 
 $(BUILD)/schannel.dll: $(OBJS) $(BUILD)/schannel.res.o
 	$(CC) $(LDFLAGS) -o $@ $(OBJS) $(BUILD)/schannel.res.o $(LIBS)

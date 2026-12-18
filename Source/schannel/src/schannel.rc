@@ -1,17 +1,12 @@
 /* Version resource of schannel.dll (shown in the Windows file properties) */
 #include <winver.h>
 
-#ifdef SC_DEBUG_BUILD
-#define DBGTXT " (debug build)"
-#define DBGFLAG VS_FF_DEBUG
-#else
 #define DBGTXT ""
 #define DBGFLAG 0
-#endif
 
 1 VERSIONINFO
-FILEVERSION 1,0,0,0
-PRODUCTVERSION 1,0,0,0
+FILEVERSION 1,1,0,0
+PRODUCTVERSION 1,1,0,0
 FILEFLAGSMASK VS_FFI_FILEFLAGSMASK
 FILEFLAGS DBGFLAG
 FILEOS VOS_NT_WINDOWS32
@@ -24,12 +19,12 @@ BEGIN
         BEGIN
             VALUE "CompanyName", "r57zone & Claude\0"
             VALUE "FileDescription", "https://github.com/r57zone/XPModernNetwork\0"
-            VALUE "FileVersion", "1.0.0.0\0"
+            VALUE "FileVersion", "1.1.0.0\0"
             VALUE "InternalName", "schannel\0"
             VALUE "LegalCopyright", "r57zone & Claude\0"
             VALUE "OriginalFilename", "schannel.dll\0"
             VALUE "ProductName", "Schannel (wolfSSL, TLS 1.2/1.3)" DBGTXT "\0"
-            VALUE "ProductVersion", "1.0.0.0\0"
+            VALUE "ProductVersion", "1.1.0.0\0"
             VALUE "Comments", "https://github.com/r57zone/XPModernNetwork\0"
         END
     END

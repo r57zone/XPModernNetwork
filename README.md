@@ -38,10 +38,11 @@ Warning! The schannel-localca.bin file contains the private key of the local Cer
 ## Debugging
 If you encounter any problems:
 
-1. Replace schannel.dll with the debug version.
-2. Run `diag.exe`.
-3. Create an Issue describing the problem, specifying your Windows version and the application in which it occurred.
-4. Attach the following files to your report: `diag.txt` and `C:\schannel-wolfssl.log`.
+1. Run `debug\debug-on.reg` to enable logging, then close your browser or restart your computer.
+2. Run `debug\diag.exe`.
+3. Create an [Issue](https://github.com/r57zone/XPModernNetwork/issues) describing the problem and specifying your Windows version and the application in which it occurred.
+4. Attach the following files: `diag_log.txt` and `C:\schannel-wolfssl.log`.
+5. Run `debug\debug-off.reg` to disable logging.
 
 ## How it works
 

@@ -54,6 +54,14 @@ int main(int argc, char** argv)
     if (!init) { printf("no InitSecurityInterfaceW\n"); return 1; }
     T = init();
     printf("table version %lu\n", T->dwVersion);
+    {   /* invalidated handles (all bits set / zero) must be rejected, not dereferenced (IE passes them) */
+        CtxtHandle bad; PCCERT_CONTEXT cc2 = NULL; SECURITY_STATUS r1, r2;
+        bad.dwLower = bad.dwUpper = (ULONG_PTR)-1;
+        r1 = T->QueryContextAttributesW(&bad, SECPKG_ATTR_REMOTE_CERT_CONTEXT, &cc2);
+        bad.dwLower = bad.dwUpper = 0;
+        r2 = T->DeleteSecurityContext(&bad);
+        printf("invalid handles: 0x%08lx 0x%08lx\n", (unsigned long)r1, (unsigned long)r2);
+    }
 
     WSAStartup(MAKEWORD(2, 2), &wsa);
     S = socket(AF_INET, SOCK_STREAM, 0);

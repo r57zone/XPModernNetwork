@@ -47,6 +47,7 @@ OLDBUFS_TEST=1
 EXPECT_BIG="RESPONSE total=$(( $(stat -c %s $T/www/big.bin) + $(printf 'HTTP/1.0 200 ok\r\nContent-type: application/octet-stream\r\n\r\n' | wc -c) ))"
 run "TLS1.3 RSA  small file"            localhost rsa rsa ""            "--get /small.txt"   "hello from openssl.*OK|RESPONSE"
 echo "$LAST" | grep -E "protocol|remote cert|stream sizes"
+echo "$LAST" | grep -q "invalid handles: 0x80090301 0x80090301" && { echo "PASS  invalid handles are rejected"; PASS=$((PASS+1)); } || { echo "FAIL  invalid handles"; FAIL=$((FAIL+1)); }
 run "TLS1.3 ECDSA large file (2 MB)"    localhost ec  ec  ""            "--get /big.bin"     "RESPONSE total=2[0-9]+"
 echo "$LAST" | grep -E "protocol|RESPONSE"
 run "TLS1.2 RSA  (ECDHE-RSA-AES-GCM)"     localhost rsa rsa "-tls1_2"     "--get /big.bin"     "RESPONSE total=2[0-9]+"
@@ -57,9 +58,10 @@ run "TLS1.2 ECDSA ChaCha20"               localhost ec  ec  "-tls1_2 -cipher ECD
 echo "$LAST" | grep -E "protocol|stream sizes"
 run "Wrong server name is rejected"   wrong.example rsa rsa ""       "--get /small.txt --expect-fail" "HANDSHAKE FAILED"
 echo "$LAST" | grep -E "FAILED"
-# Cross-signature: server sends [leaf, intermediate CA, root signed by a foreign CA]; only the self-signed root is trusted
+# Cross-signature: server sends [leaf, intermediate CA, root signed by a foreign CA, old self-signed root with serial 0
+# (like Go Daddy Class 2)]; only the self-signed root is trusted
 openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -keyout $T/xroot.key -out $T/xroot.crt -subj "/CN=X Root" -days 30 -addext "basicConstraints=critical,CA:TRUE" -addext "keyUsage=critical,keyCertSign,cRLSign" 2>/dev/null
-openssl req -x509 -newkey rsa:2048 -nodes -keyout $T/xold.key -out $T/xold.crt -subj "/CN=X Old Root" -days 30 -addext "basicConstraints=critical,CA:TRUE" -addext "keyUsage=critical,keyCertSign,cRLSign" 2>/dev/null
+openssl req -x509 -newkey rsa:2048 -nodes -keyout $T/xold.key -out $T/xold.crt -subj "/CN=X Old Root" -set_serial 0 -days 30 -addext "basicConstraints=critical,CA:TRUE" -addext "keyUsage=critical,keyCertSign,cRLSign" 2>/dev/null
 openssl req -new -key $T/xroot.key -out $T/xcross.csr -subj "/CN=X Root" 2>/dev/null
 printf "basicConstraints=critical,CA:TRUE\nkeyUsage=critical,keyCertSign,cRLSign\n" > $T/xca.ext
 openssl x509 -req -in $T/xcross.csr -CA $T/xold.crt -CAkey $T/xold.key -CAcreateserial -out $T/xcross.crt -days 30 -extfile $T/xca.ext 2>/dev/null
@@ -68,7 +70,7 @@ openssl x509 -req -in $T/xint.csr -CA $T/xroot.crt -CAkey $T/xroot.key -CAcreate
 openssl req -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -keyout $T/xleaf.key -out $T/xleaf.csr -subj "/CN=localhost" 2>/dev/null
 printf "subjectAltName=DNS:localhost\nbasicConstraints=CA:FALSE\n" > $T/xleaf.ext
 openssl x509 -req -in $T/xleaf.csr -CA $T/xint.crt -CAkey $T/xint.key -CAcreateserial -out $T/xleaf.crt -days 30 -extfile $T/xleaf.ext 2>/dev/null
-cat $T/xint.crt $T/xcross.crt > $T/xrest.pem
+cat $T/xint.crt $T/xcross.crt $T/xold.crt > $T/xrest.pem
 cp $B/schannel-roots.pem $T/roots.keep; cp $T/xroot.crt $B/schannel-roots.pem
 PORT=$((PORT+1))
 ( cd $T/www && exec openssl s_server -accept $PORT -cert $T/xleaf.crt -key $T/xleaf.key -cert_chain $T/xrest.pem -HTTP >$T/server.log 2>&1 ) &
@@ -121,6 +123,30 @@ if [ -f $B/schannel-localca.bin ]; then
   echo "$LAST" | grep -E "system chain|chain\["
   echo "$LAST" | grep -qE "system chain error=0x(1|10001)[^0-9a-f]*$" && { echo "PASS  'time invalid' error visible"; PASS=$((PASS+1)); } || { echo "FAIL  expected error=0x1"; FAIL=$((FAIL+1)); }
 fi
-echo; echo "Result: $PASS passed, $FAIL failed"
+echo
+# Large server certificate (long SAN list, ~10 KB like microsoft.com): the remote certificate must still be delivered
+python3 - "$T" <<'PYEOF'
+import sys
+t=sys.argv[1]
+n=["DNS:localhost"]+["DNS:host%d.some-long-subdomain.example-large-certificate.com"%i for i in range(160)]
+open(t+"/big.ext","w").write("subjectAltName="+",".join(n)+"\nbasicConstraints=CA:FALSE\n")
+PYEOF
+openssl req -newkey rsa:2048 -nodes -keyout $T/bigcert.key -out $T/bigcert.csr -subj "/CN=localhost" 2>/dev/null
+openssl x509 -req -in $T/bigcert.csr -CA $T/rsa-ca.crt -CAkey $T/rsa-ca.key -CAcreateserial -out $T/bigcert.crt -days 30 -extfile $T/big.ext 2>/dev/null
+run "Large certificate (~10 KB) is delivered" localhost bigcert bigcert "" "--get /small.txt --insecure" "RESPONSE"
+echo "$LAST" | grep -q "remote cert: status" && { echo "FAIL  remote certificate missing for a large certificate"; FAIL=$((FAIL+1)); } || { echo "PASS  remote certificate present"; PASS=$((PASS+1)); }
+
+# Logging is off by default and is switched on by the registry value Debug
+PFX=${WINEPREFIX:-$DEFPFX}; LOG=$PFX/drive_c/schannel-wolfssl.log
+rm -f "$LOG"
+run "Logging is off by default" localhost rsa rsa "" "--get /small.txt" "RESPONSE"
+if [ ! -e "$LOG" ]; then echo "PASS  no log file without the registry value"; PASS=$((PASS+1)); else echo "FAIL  log file created while logging is off"; FAIL=$((FAIL+1)); fi
+$WENV $WINEBIN reg add 'HKLM\SOFTWARE\schannel-wolfssl' /v Debug /t REG_DWORD /d 1 /f >/dev/null 2>&1
+run "Registry Debug=1 switches logging on" localhost rsa rsa "" "--get /small.txt" "RESPONSE"
+if grep -q "schannel.dll (wolfSSL) loaded" "$LOG" 2>/dev/null; then echo "PASS  log file written"; PASS=$((PASS+1)); else echo "FAIL  no log file with Debug=1"; FAIL=$((FAIL+1)); fi
+$WENV $WINEBIN reg delete 'HKLM\SOFTWARE\schannel-wolfssl' /f >/dev/null 2>&1
+rm -f "$LOG"
+
+echo "Result: $PASS passed, $FAIL failed"
 rm -rf "$T"
 [ $FAIL = 0 ]

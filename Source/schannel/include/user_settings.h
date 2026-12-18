@@ -48,6 +48,14 @@ extern void* sc_realloc(void* p, size_t n);
 /* Servers often send a cross-signature of the root (e.g. SSL.com Root 2022 <- AAA Certificate Services).
    With ALT_CERT_CHAINS a trusted certificate further down the chain is sufficient. */
 #define WOLFSSL_ALT_CERT_CHAINS
+/* wolfSSL keeps the peer chain in fixed slots. A certificate that does not fit is dropped, and then the
+   caller gets no remote certificate (microsoft.com: a leaf of ~10 KB with a long SAN list). Slots are
+   allocated per connection only (no session cache): 8 slots x 16 KB x 2 chains. */
+/* Real-world roots such as "Go Daddy Class 2 Certification Authority" have serial number 0. wolfSSL 5.9 rejects that
+   (ASN_PARSE_E, -140) unless the certificate is loaded as a trust anchor, but servers send such roots in the chain. */
+#define WOLFSSL_ASN_ALLOW_0_SERIAL
+#define MAX_X509_SIZE   (16 * 1024)
+#define MAX_CHAIN_DEPTH 8
 /* no session resumption: the static cache would be >1 MB with ALT_CERT_CHAINS */
 #define NO_SESSION_CACHE
 #define KEEP_PEER_CERT

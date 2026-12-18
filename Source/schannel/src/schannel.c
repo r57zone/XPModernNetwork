@@ -163,6 +163,16 @@
 #define MAX_RECORD_CIPHER (16384 + 2048)
 #define CRED_MAGIC 0x43524544u /* 'CRED' */
 #define CTX_MAGIC  0x43545854u /* 'CTXT' */
+/* IE passes handles that were invalidated by the caller (all bits set, SecInvalidateHandle) or zeroed after
+   DeleteSecurityContext; none of them may be dereferenced. */
+static void* handle_ptr(const SecHandle* h)
+{
+    ULONG_PTR v;
+    if (!h) return NULL;
+    v = h->dwLower;
+    if (v == 0 || v == (ULONG_PTR)-1 || IsBadReadPtr((const void*)v, sizeof(DWORD))) return NULL;
+    return (void*)v;
+}
 
 static HINSTANCE        g_hInst;
 static CRITICAL_SECTION g_cs;
@@ -172,9 +182,9 @@ static int              g_wolf_init;
 
 /* ------------------------------------------------------------------ */
 /* Debug log                                                          */
-/* Enable: create an empty file C:\schannel-wolfssl.debug (restart the process).       */
+/* Enable: registry DWORD HKLM\SOFTWARE\schannel-wolfssl\Debug = 1 (restart the process). */
 /* Output: C:\schannel-wolfssl.log (otherwise %TEMP%) and OutputDebugString.           */
-/* Built with "make DEBUG=1" and C:\schannel-wolfssl.debug2 also enables wolfSSL internals. */
+/* Debug = 2 additionally enables wolfSSL internals (only in a build with WOLFDEBUG=1).  */
 /* ------------------------------------------------------------------ */
 extern int sc_vsnprintf(char* buf, size_t cap, const char* fmt, va_list ap);
 static int sc_snprintf(char* b, size_t c, const char* f, ...)
@@ -335,11 +345,31 @@ static int is_test_process(const char* path)
     return !_stricmp(b, "diag.exe") || !_stricmp(b, "iexplore.exe") || !_stricmp(b, "sspi_test.exe");
 }
 
+/* Reads the DWORD value "Debug" from HKLM\\SOFTWARE\\schannel-wolfssl (or HKCU). A 32-bit DLL on 64-bit
+   Windows also looks into the 64-bit view, so one .reg file works for both kinds of programs. */
+static DWORD reg_debug_level(void)
+{
+    static const REGSAM views[] = { 0, 0x0100 /* KEY_WOW64_64KEY */ };
+    HKEY roots[2]; int ri, vi; DWORD lvl = 0;
+    roots[0] = HKEY_LOCAL_MACHINE; roots[1] = HKEY_CURRENT_USER;
+    for (ri = 0; ri < 2; ri++)
+        for (vi = 0; vi < 2; vi++) {
+            HKEY k; DWORD type = 0, val = 0, sz = sizeof val;
+#ifdef _WIN64
+            if (vi) continue;
+#endif
+            if (RegOpenKeyExA(roots[ri], "SOFTWARE\\schannel-wolfssl", 0, KEY_QUERY_VALUE | views[vi], &k) != ERROR_SUCCESS) continue;
+            if (RegQueryValueExA(k, "Debug", NULL, &type, (BYTE*)&val, &sz) == ERROR_SUCCESS && type == REG_DWORD && val > lvl) lvl = val;
+            RegCloseKey(k);
+        }
+    return lvl;
+}
+
 static void dbg_open(void)
 {
-    char tmp[MAX_PATH + 32]; DWORD n;
-    if (GetFileAttributesA("C:\\schannel-wolfssl.debug2") != INVALID_FILE_ATTRIBUTES) g_dbg = 2;
-    else if (GetFileAttributesA("C:\\schannel-wolfssl.debug") != INVALID_FILE_ATTRIBUTES) g_dbg = 1;
+    char tmp[MAX_PATH + 32]; DWORD n, lvl = reg_debug_level();
+    if (lvl >= 2) g_dbg = 2;
+    else if (lvl == 1) g_dbg = 1;
     if (!g_dbg) return;
     GetModuleFileNameA(NULL, g_procname, MAX_PATH);
     if (is_test_process(g_procname)) g_prev_uef = SetUnhandledExceptionFilter(sc_uef);
@@ -355,7 +385,7 @@ static void dbg_open(void)
     }
 }
 
-#else  /* !SC_DEBUG: release build contains no debug/logging code at all */
+#else  /* !SC_DEBUG: build without logging code */
 #define g_dbg 0
 #define dbg(...)             ((void)0)
 #define DBG(...)             ((void)0)
@@ -551,6 +581,23 @@ static void dump_peer_chain(WOLFSSL* ssl)
             CertFreeCertificateContext(cc);
         } else
             DBG("  peer chain[%d] (%d bytes): not parseable by crypt32 (error %lu)", i, len, GetLastError());
+        /* the certificate as PEM, so that a failing server chain can be reproduced from the log */
+        if (der && len > 0) {
+            DWORD pl = 0;
+            if (CryptBinaryToStringA(der, (DWORD)len, CRYPT_STRING_BASE64HEADER, NULL, &pl) && pl) {
+                char* pem = (char*)sc_malloc(pl + 1);
+                if (pem && CryptBinaryToStringA(der, (DWORD)len, CRYPT_STRING_BASE64HEADER, pem, &pl)) {
+                    char* a = pem; char* e;
+                    pem[pl] = 0;
+                    while (*a) {
+                        e = a; while (*e && *e != '\r' && *e != '\n') e++;
+                        if (e > a) { char sv = *e; *e = 0; DBG("    %s", a); *e = sv; }
+                        a = e; while (*a == '\r' || *a == '\n') a++;
+                    }
+                }
+                if (pem) sc_free(pem);
+            }
+        }
     }
 }
 #endif
@@ -758,8 +805,7 @@ EXPORT SECURITY_STATUS SEC_ENTRY AcquireCredentialsHandleA(
 EXPORT SECURITY_STATUS SEC_ENTRY FreeCredentialsHandle(PCredHandle ph)
 {
     SC_CRED* cr;
-    if (!ph || !ph->dwLower) return SEC_E_INVALID_HANDLE;
-    cr = (SC_CRED*)ph->dwLower;
+    if (!(cr = (SC_CRED*)handle_ptr(ph))) return SEC_E_INVALID_HANDLE;
     if (cr->magic != CRED_MAGIC) return SEC_E_INVALID_HANDLE;
     cr->magic = 0;
     DBG("FreeCredentialsHandle");
@@ -805,8 +851,7 @@ static SECURITY_STATUS init_ctx_w(PCredHandle phCredential, PCtxtHandle phContex
     size_t complete = 0, missing = 0, total = 0;
     int first = 0, r, werr = 0;
 
-    if (!phCredential || !phCredential->dwLower) return SEC_E_INVALID_HANDLE;
-    cr = (SC_CRED*)phCredential->dwLower;
+    if (!(cr = (SC_CRED*)handle_ptr(phCredential))) return SEC_E_INVALID_HANDLE;
     if (cr->magic != CRED_MAGIC) return SEC_E_INVALID_HANDLE;
 
     if (!phContext) {
@@ -846,7 +891,7 @@ static SECURITY_STATUS init_ctx_w(PCredHandle phCredential, PCtxtHandle phContex
         phNewContext->dwLower = (ULONG_PTR)c;
         phNewContext->dwUpper = 0;
     } else {
-        c = (SC_CTX*)phContext->dwLower;
+        c = (SC_CTX*)handle_ptr(phContext);
         if (!c || c->magic != CTX_MAGIC) return SEC_E_INVALID_HANDLE;
         if (phNewContext) { phNewContext->dwLower = phContext->dwLower; phNewContext->dwUpper = 0; }
     }
@@ -1005,7 +1050,7 @@ static SECURITY_STATUS seal_message(PCtxtHandle phContext, ULONG fQOP, PSecBuffe
     DWORD hl, tl;
     int n, r;
     (void)fQOP; (void)seq;
-    if (!phContext || !(c = (SC_CTX*)phContext->dwLower) || c->magic != CTX_MAGIC)
+    if (!phContext || !(c = (SC_CTX*)handle_ptr(phContext)) || c->magic != CTX_MAGIC)
         return SEC_E_INVALID_HANDLE;
     if (c->state != ST_ESTABLISHED) return SEC_E_INVALID_HANDLE;
     hb = find_buf(pMessage, SECBUFFER_STREAM_HEADER, NULL);
@@ -1056,7 +1101,7 @@ static SECURITY_STATUS unseal_message(PCtxtHandle phContext, PSecBufferDesc pMes
     unsigned long i;
     (void)seq;
     if (pfQOP) *pfQOP = 0;
-    if (!phContext || !(c = (SC_CTX*)phContext->dwLower) || c->magic != CTX_MAGIC)
+    if (!phContext || !(c = (SC_CTX*)handle_ptr(phContext)) || c->magic != CTX_MAGIC)
         return SEC_E_INVALID_HANDLE;
     if (c->state != ST_ESTABLISHED) return SEC_E_INVALID_HANDLE;
     in = find_buf(pMessage, SECBUFFER_DATA, NULL);
@@ -1277,7 +1322,7 @@ static const char* proto_name(SC_CTX* c) { return wolfSSL_get_version(c->ssl); }
 static SECURITY_STATUS query_attr(PCtxtHandle phContext, ULONG attr, void* buf)
 {
     SC_CTX* c;
-    if (!phContext || !(c = (SC_CTX*)phContext->dwLower) || c->magic != CTX_MAGIC)
+    if (!phContext || !(c = (SC_CTX*)handle_ptr(phContext)) || c->magic != CTX_MAGIC)
         return SEC_E_INVALID_HANDLE;
     if (!buf) return SEC_E_INVALID_PARAMETER;
 
@@ -1378,7 +1423,7 @@ EXPORT SECURITY_STATUS SEC_ENTRY QueryContextAttributesA(PCtxtHandle h, unsigned
 EXPORT SECURITY_STATUS SEC_ENTRY DeleteSecurityContext(PCtxtHandle h)
 {
     SC_CTX* c;
-    if (!h || !(c = (SC_CTX*)h->dwLower) || c->magic != CTX_MAGIC) return SEC_E_INVALID_HANDLE;
+    if (!h || !(c = (SC_CTX*)handle_ptr(h)) || c->magic != CTX_MAGIC) return SEC_E_INVALID_HANDLE;
     DBG("DeleteSecurityContext");
     lock();
     ctx_free(c);
@@ -1391,7 +1436,7 @@ EXPORT SECURITY_STATUS SEC_ENTRY ApplyControlToken(PCtxtHandle h, PSecBufferDesc
 {
     SC_CTX* c;
     SecBuffer* b;
-    if (!h || !(c = (SC_CTX*)h->dwLower) || c->magic != CTX_MAGIC) return SEC_E_INVALID_HANDLE;
+    if (!h || !(c = (SC_CTX*)handle_ptr(h)) || c->magic != CTX_MAGIC) return SEC_E_INVALID_HANDLE;
     b = find_buf(pInput, SECBUFFER_TOKEN, NULL);
     if (!b || b->cbBuffer < sizeof(DWORD)) return SEC_E_INVALID_TOKEN;
     DBG("ApplyControlToken(type %lu)", (unsigned long)*(DWORD*)b->pvBuffer);

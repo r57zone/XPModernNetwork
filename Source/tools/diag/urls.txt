@@ -1,0 +1,10 @@
+# URLs tested by diag.exe (one full URL per line; the protocol is taken from the URL, https:// if none; '#' starts a comment).
+# Command-line arguments override this list.
+https://www.microsoft.com
+https://reactos.org
+https://www.youtube.com
+https://web.archive.org
+https://github.com
+https://duckduckgo.com
+https://dzen.ru
+https://www.google.com
