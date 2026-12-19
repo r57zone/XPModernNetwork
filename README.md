@@ -19,12 +19,18 @@ An updated version of the Microsoft Unified Security Protocol Provider library (
 
 ## Installation
 1. Download the `XP.Modern.Network.zip` archive and extract it.
-2. Run `CreateLocalCertificate.exe`. The program will create a local Certificate Authority (CA) and save its private key in the `schannel-localca.bin` file, which is required for compatibility.
-3. Back up the original `C:\Windows\system32\schannel.dll` file, for example, by renaming it to `schannel_orig.dll`.
-4. Boot from any Live CD and replace the `schannel.dll` file in the `C:\Windows\System32\` and `C:\Windows\System32\dllcache\` directories with the version provided in the archive (matching your OS architecture: x86/x64). Copy `schannel-localca.bin` to the same directories as well.
-5. Boot into Windows XP and run `CertificatesUpdate.exe`. Click "Download certificates", wait for the download to complete, then click "Import certificates".
+2. Run `CreateLocalCertificate.exe`. The program will create a local Certificate Authority (CA) and save its private key to `schannel-localca.bin`, which is required for compatibility.
+3. Back up the original `C:\Windows\System32\schannel.dll` file, for example, as `schannel_orig.dll`.
+4. Boot from any Live CD.
 
-Enjoy one of the best and fastest operating systems!
+   - For Windows XP x86, replace `schannel.dll` in `C:\Windows\System32\` and `C:\Windows\System32\dllcache\` with the 32-bit version from the archive.
+   - For Windows XP x64, replace the 64-bit version in `C:\Windows\System32\` and `C:\Windows\System32\dllcache\`, and the 32-bit version in `C:\Windows\SysWOW64\` and `C:\Windows\SysWOW64\dllcache\`.
+
+   Copy `schannel-localca.bin` to the corresponding system directories.
+
+5. Boot into Windows XP and run `CertificatesUpdate.exe`. Click **Download Certificates**, wait for the download to complete, then click **Import Certificates**.
+
+Enjoy one of the best and fastest operating systems ever made!
 
 
 

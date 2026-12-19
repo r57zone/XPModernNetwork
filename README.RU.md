@@ -19,7 +19,12 @@
 1. Загрузите архив `XP.Modern.Network.zip` и распакуйте его.
 2. Запустите `CreateLocalCertificate.exe`. Программа создаст локальный центр сертификации и сохранит его закрытый ключ в файле `schannel-localca.bin`, необходимый для совместимости.
 3. Сделайте резервную копию оригинального файла `C:\Windows\system32\schannel.dll`, например в `schannel_orig.dll`.
-4. Загрузитесь с любого Live CD и заменит файл `schannel.dll` в каталогах `C:\Windows\System32\` и `C:\Windows\System32\dllcache\` на версию из архива (в соответствии с разрядностью ОС x86/x64). Скопируйте туда же `schannel-localca.bin`.
+4. Загрузитесь с любого Live CD.
+
+   - Для Windows XP x86 замените файл `schannel.dll` в каталогах `C:\Windows\System32\` и `C:\Windows\System32\dllcache\` на 32-битную версию из архива.
+   - Для Windows XP x64 замените 64-битную версию в каталогах `C:\Windows\System32\` и `C:\Windows\System32\dllcache\`, а 32-битную версию — в `C:\Windows\SysWOW64\` и `C:\Windows\SysWOW64\dllcache\`.
+
+   Скопируйте файл `schannel-localca.bin` в соответствующие системные каталоги.
 5. Загрузите Windows XP и запустите `CertificatesUpdate.exe`. Нажмите «Скачать сертификаты», дождитесь завершения загрузки, затем нажмите «Импортировать сертификаты».
 
 Наслаждайтесь одной из лучших и самых быстрых операционных систем!
