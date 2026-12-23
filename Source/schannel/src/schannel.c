@@ -415,6 +415,7 @@ typedef struct {
     int      cert_err;      /* first certificate error seen by wolfSSL (manual mode), 0 = none */
     int      cert_depth;
     size_t   skip;              /* bytes at the start of the next decrypt buffer that were already processed (tickets) */
+    int      framed;            /* caller does its own record framing (.NET SslStream: ISC_REQ_MANUAL_CRED_VALIDATION) */
     int      server_name_check;
     char*    target;            /* UTF-8, for SNI/name checking */
     /* IO: current receive region (owned by the caller) */
@@ -863,6 +864,7 @@ static SECURITY_STATUS init_ctx_w(PCredHandle phCredential, PCtxtHandle phContex
         c->magic = CTX_MAGIC;
         c->manual_validation = ((cr->flags & SCH_CRED_MANUAL_CRED_VALIDATION) ||
                                 (fContextReq & ISC_REQ_MANUAL_CRED_VALIDATION)) ? 1 : 0;
+        c->framed = (fContextReq & ISC_REQ_MANUAL_CRED_VALIDATION) ? 1 : 0;
         c->server_name_check = (cr->flags & SCH_CRED_NO_SERVERNAME_CHECK) ? 0 : 1;
         c->target = wide_to_utf8(pszTargetName);
         c->ssl = wolfSSL_new(g_ctx);
@@ -1206,6 +1208,23 @@ static SECURITY_STATUS unseal_message(PCtxtHandle phContext, PSecBufferDesc pMes
      * An empty SEC_E_OK would be treated by WinINet as an empty response (error 12152).
      * Like the real Schannel: SEC_E_INCOMPLETE_MESSAGE -> the caller keeps reading.
      * We remember the processed bytes and skip them on the next call. */
+    if (c->framed && pos == total) {
+        /* .NET SslStream hands over exactly one complete record and treats SEC_E_INCOMPLETE_MESSAGE as a
+         * fatal "decryption failed". A record without application data (TLS 1.3 NewSessionTicket) is
+         * answered like an empty TLS record: SEC_E_OK with a zero-length data buffer; it reads on. */
+        for (i = 0; i < pMessage->cBuffers; i++) {
+            pMessage->pBuffers[i].BufferType = SECBUFFER_EMPTY;
+            pMessage->pBuffers[i].cbBuffer = 0;
+            pMessage->pBuffers[i].pvBuffer = NULL;
+        }
+        pMessage->pBuffers[1].BufferType = SECBUFFER_DATA;
+        pMessage->pBuffers[1].pvBuffer = base + pos;
+        pMessage->pBuffers[1].cbBuffer = 0;
+        c->skip = 0;
+        if (g_dbg) DBG("  %lu bytes of non-application records consumed -> SEC_E_OK, 0 bytes (framed caller)", (unsigned long)pos);
+        unlock();
+        return SEC_E_OK;
+    }
     {
         SecBuffer* mb;
         size_t need = (total > pos) ? missing : 5;

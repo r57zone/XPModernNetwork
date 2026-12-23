@@ -14,6 +14,6 @@ done
 make ARCH=x86 tools WOLFSSL_DIR="$W"
 cp build/x86/CreateLocalCertificate.exe "$OUT/"
 cp tools/diag/debug-on.reg tools/diag/debug-off.reg "$OUT/debug/"
-for A in x86 x64; do cp tools/diag/urls.txt tools/diag/tests.bat "$OUT/debug/$A/"; done
-cp README.md "$OUT/"
+for A in x86 x64; do cp tools/diag/urls.txt tools/diag/tests.bat tools/diag/tests.ps1 "$OUT/debug/$A/"; done
+cp README.md CHANGELOG.md "$OUT/"
 echo "dist ready: $OUT"
