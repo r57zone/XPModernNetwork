@@ -1,6 +1,5 @@
-[![EN](https://user-images.githubusercontent.com/9499881/33184537-7be87e86-d096-11e7-89bb-f3286f752bc6.png)](https://github.com/r57zone/XPModernNetwork/) 
-[![RU](https://user-images.githubusercontent.com/9499881/27683795-5b0fbac6-5cd8-11e7-929c-057833e01fb1.png)](https://github.com/r57zone/XPModernNetwork/blob/master/README.RU.md) 
-← Choose language | Выберите язык
+[![EN](https://user-images.githubusercontent.com/9499881/33184537-7be87e86-d096-11e7-89bb-f3286f752bc6.png)](https://github.com/r57zone/XPModernNetwork/) **English** | 
+[![RU](https://user-images.githubusercontent.com/9499881/27683795-5b0fbac6-5cd8-11e7-929c-057833e01fb1.png)](README.RU.md) [Русский](README.RU.md)
 
 # XP Modern Network
 An updated version of the Microsoft Unified Security Protocol Provider library (schannel.dll) for Windows XP, adding support for the modern TLS 1.3 encryption protocol. After replacing the library, internet applications will be able to access the internet as usual. Powered by [wolfSSL](https://www.wolfssl.com).
