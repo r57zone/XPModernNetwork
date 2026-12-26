@@ -170,10 +170,12 @@ static void* handle_ptr(const SecHandle* h)
     ULONG_PTR v;
     if (!h) return NULL;
     v = h->dwLower;
-    if (v == 0 || v == (ULONG_PTR)-1 || IsBadReadPtr((const void*)v, sizeof(DWORD))) return NULL;
+    if (v == 0 || v == (ULONG_PTR)-1 || IsBadReadPtr((const void*)v, 2 * sizeof(DWORD))) return NULL;
     return (void*)v;
 }
 
+static volatile LONG    g_serial;     /* handle serial numbers */
+static volatile LONG    g_live_ctx;   /* live contexts (diagnostics) */
 static HINSTANCE        g_hInst;
 static CRITICAL_SECTION g_cs;
 static int              g_cs_ok;
@@ -399,6 +401,7 @@ static void dbg_open(void)
 
 typedef struct {
     DWORD magic;
+    DWORD serial;       /* unique handle id (dwUpper) */
     DWORD flags;        /* SCH_CRED_* */
     DWORD protocols;    /* grbitEnabledProtocols (currently ignored) */
     int   outbound;
@@ -408,6 +411,7 @@ enum { ST_HANDSHAKE = 0, ST_ESTABLISHED, ST_SHUTDOWN_PENDING, ST_CLOSED, ST_FAIL
 
 typedef struct {
     DWORD    magic;
+    DWORD    serial;    /* unique handle id (dwUpper) */
     WOLFSSL* ssl;
     int      state;
     int      manual_validation;
@@ -694,16 +698,39 @@ static DWORD trl_len(SC_CTX* c) { return is_tls13(c) ? 17 : 16; }
 
 static void ctx_reset_out(SC_CTX* c) { c->out_len = 0; }
 
+/* Context pool. Observation on real XP: .NET handshakes only succeeded while the context handle
+   (our pointer) had the same value as the first context of the process; a context at any other
+   address was rejected by .NET/secur32 ("Not enough memory"). So contexts come from one fixed block
+   (lowest free slot first): sequential connections always see the same handle value. */
+#define CTX_POOL 64
+static SC_CTX* g_pool;
+static unsigned char g_pool_used[CTX_POOL];
+static SC_CTX* ctx_alloc(void)
+{
+    int i;
+    if (!g_pool) g_pool = (SC_CTX*)sc_malloc(sizeof(SC_CTX) * CTX_POOL);
+    if (g_pool)
+        for (i = 0; i < CTX_POOL; i++)
+            if (!g_pool_used[i]) { g_pool_used[i] = 1; memset(&g_pool[i], 0, sizeof(SC_CTX)); return &g_pool[i]; }
+    return (SC_CTX*)sc_malloc(sizeof(SC_CTX));
+}
+static void ctx_release(SC_CTX* c)
+{
+    if (g_pool && c >= g_pool && c < g_pool + CTX_POOL) g_pool_used[c - g_pool] = 0;
+    else sc_free(c);
+}
+
 static void ctx_free(SC_CTX* c)
 {
     if (!c) return;
     c->magic = 0;
+    InterlockedDecrement(&g_live_ctx);
     if (c->ssl) wolfSSL_free(c->ssl);
     if (c->remote_cert) CertFreeCertificateContext(c->remote_cert);
     sc_free(c->target);
     sc_free(c->out);
     sc_free(c->plain);
-    sc_free(c);
+    ctx_release(c);
 }
 
 static int looks_like_ip(const char* s)
@@ -744,6 +771,7 @@ static SECURITY_STATUS acquire_cred(ULONG fCredentialUse, void* pAuthData,
     cr = (SC_CRED*)sc_malloc(sizeof *cr);
     if (!cr) return SEC_E_INSUFFICIENT_MEMORY;
     cr->magic = CRED_MAGIC;
+    cr->serial = (DWORD)InterlockedIncrement(&g_serial);
     cr->outbound = 1;
     cr->protocols = 0;
     cr->flags = SCH_CRED_AUTO_CRED_VALIDATION;
@@ -858,10 +886,12 @@ static SECURITY_STATUS init_ctx_w(PCredHandle phCredential, PCtxtHandle phContex
     if (!phContext) {
         /* new context */
         if (!phNewContext) return SEC_E_INVALID_HANDLE;
-        c = (SC_CTX*)sc_malloc(sizeof *c);
+        c = ctx_alloc();
         if (!c) return SEC_E_INSUFFICIENT_MEMORY;
         memset(c, 0, sizeof *c);
         c->magic = CTX_MAGIC;
+        c->serial = (DWORD)InterlockedIncrement(&g_serial);
+        InterlockedIncrement(&g_live_ctx);
         c->manual_validation = ((cr->flags & SCH_CRED_MANUAL_CRED_VALIDATION) ||
                                 (fContextReq & ISC_REQ_MANUAL_CRED_VALIDATION)) ? 1 : 0;
         c->framed = (fContextReq & ISC_REQ_MANUAL_CRED_VALIDATION) ? 1 : 0;
@@ -1002,7 +1032,7 @@ EXPORT SECURITY_STATUS SEC_ENTRY InitializeSecurityContextW(
     (void)Reserved1; (void)Reserved2; (void)TargetDataRep;
     if (g_dbg) {
         w2a(pszTargetName, tn, sizeof tn);
-        DBG("InitializeSecurityContextW(%s, target=\"%s\", req=0x%lx)", phContext ? "continue" : "new", tn, fContextReq);
+        DBG("InitializeSecurityContextW(%s, target=\"%s\", req=0x%lx, live contexts %ld)", phContext ? "continue" : "new", tn, fContextReq, (long)g_live_ctx);
         dbg_bufdesc("  input", pInput);
         if (pInput && pInput->cBuffers && pInput->pBuffers[0].pvBuffer)
             dbg_hex("  input[0] start", pInput->pBuffers[0].pvBuffer, pInput->pBuffers[0].cbBuffer);
@@ -1016,6 +1046,11 @@ EXPORT SECURITY_STATUS SEC_ENTRY InitializeSecurityContextW(
         dbg_bufdesc("  input after", pInput);
         dbg_bufdesc("  output", pOutput);
         if (pfContextAttr) DBG("  returned attributes 0x%lx", *pfContextAttr);
+        DBG("  handles: cred=%08lx:%08lx ctx_in=%08lx:%08lx ctx_out=%08lx:%08lx token=%p",
+            phCredential ? (unsigned long)phCredential->dwUpper : 0UL, phCredential ? (unsigned long)phCredential->dwLower : 0UL,
+            phContext ? (unsigned long)phContext->dwUpper : 0UL, phContext ? (unsigned long)phContext->dwLower : 0UL,
+            phNewContext ? (unsigned long)phNewContext->dwUpper : 0UL, phNewContext ? (unsigned long)phNewContext->dwLower : 0UL,
+            (pOutput && pOutput->cBuffers) ? pOutput->pBuffers[0].pvBuffer : NULL);
     }
     return s;
 }
@@ -1443,7 +1478,7 @@ EXPORT SECURITY_STATUS SEC_ENTRY DeleteSecurityContext(PCtxtHandle h)
 {
     SC_CTX* c;
     if (!h || !(c = (SC_CTX*)handle_ptr(h)) || c->magic != CTX_MAGIC) return SEC_E_INVALID_HANDLE;
-    DBG("DeleteSecurityContext");
+    DBG("DeleteSecurityContext (handle %08lx:%08lx, live contexts before: %ld)", (unsigned long)h->dwUpper, (unsigned long)h->dwLower, (long)g_live_ctx);
     lock();
     ctx_free(c);
     unlock();
@@ -1579,7 +1614,7 @@ static SECURITY_STATUS SEC_ENTRY tbl_QueryCredAttrW(PCredHandle h, unsigned long
 static SECURITY_STATUS SEC_ENTRY tbl_QueryCredAttrA(PCredHandle h, unsigned long a, void* b)
 { (void)h;(void)b; DBG("QueryCredentialsAttributesA(0x%lx) unsupported", a); return SEC_E_UNSUPPORTED_FUNCTION; }
 static SECURITY_STATUS SEC_ENTRY tbl_QueryContextToken(PCtxtHandle h, void** t)
-{ (void)h;(void)t; return SEC_E_UNSUPPORTED_FUNCTION; }
+{ (void)h;(void)t; DBG("QuerySecurityContextToken unsupported"); return SEC_E_UNSUPPORTED_FUNCTION; }
 static SECURITY_STATUS SEC_ENTRY tbl_SetContextAttr(PCtxtHandle h, unsigned long a, void* b, unsigned long l)
 { (void)h;(void)b;(void)l; DBG("SetContextAttributes(0x%lx) unsupported", a); return SEC_E_UNSUPPORTED_FUNCTION; }
 

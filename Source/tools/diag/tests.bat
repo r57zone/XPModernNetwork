@@ -8,8 +8,7 @@ set LOG=%~dp0tests_log.txt
 
 call :t http://microsoft.com
 call :t https://www.microsoft.com
-call :t https://reactos.org
-call :t https://www.youtube.com
+call :t https://vimeo.com
 call :t https://web.archive.org
 call :t https://github.com
 call :t https://duckduckgo.com

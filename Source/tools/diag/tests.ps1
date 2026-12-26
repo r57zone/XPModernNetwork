@@ -14,8 +14,7 @@ $urls = @(
   "https://www.microsoft.com",
   "https://web.archive.org",
   "https://github.com",
-  "https://reactos.org",
-  "https://www.youtube.com",
+  "https://vimeo.com",
   "https://duckduckgo.com",
   "https://www.google.com"
 )

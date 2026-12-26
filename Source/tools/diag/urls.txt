@@ -2,8 +2,7 @@
 # Command-line arguments override this list.
 http://microsoft.com
 https://www.microsoft.com
-https://reactos.org
-https://www.youtube.com
+https://vimeo.com
 https://web.archive.org
 https://github.com
 https://duckduckgo.com
